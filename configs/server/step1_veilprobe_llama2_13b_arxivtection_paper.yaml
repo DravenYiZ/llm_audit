@@ -1,0 +1,162 @@
+run:
+  seed: 42
+  artifact_root: /data/yinsiz/data_contamination/runs
+  cache_dir: /data/yinsiz/data_contamination/.cache/hf
+  device: cuda:0
+
+dataset:
+  name: decop_hf_arxivtection
+  source: hf
+  storage_dir: /data/yinsiz/data_contamination/datasets/decop_arxivtection_paper
+  hf:
+    repo: avduarte333/arXivTection
+    split: train
+    label_is_member: true
+    max_per_class: null
+  split:
+    enabled: true
+    tokenizer_name: meta-llama/Llama-2-13b-hf
+    prompt_tokens: 128
+    gt_tokens: 0
+    overwrite_text: true
+  max_total: null
+
+target_llm:
+  provider: hf_causal
+  backend: hf
+  hf:
+    model_name: meta-llama/Llama-2-13b-hf
+    dtype: float16
+    device_map: auto
+    # 留出显存给 KV cache + batch sampling + proxy（避免 OOM/抖动）
+    max_memory:
+      cuda:0: 20GiB
+      cuda:1: 20GiB
+    enforce_no_cpu_offload: true
+    min_cuda_devices: 2
+    offload_dir: null
+
+proxy_lm:
+  provider: hf_causal
+  backend: hf
+  hf:
+    models:
+      - gpt2
+      - gpt2-medium
+      - gpt2-large
+    dtype: float16
+    cache_dir: /data/yinsiz/data_contamination/.cache/hf
+    device_map: null
+    offload_dir: null
+    max_memory: null
+    # 把最大的 proxy 放到 cuda:1（通常更空、更稳）
+    devices:
+      - cuda:0
+      - cuda:1
+      - cuda:1
+
+sampling:
+  n_suffixes: 3
+  # 512 会极慢且 KV cache 爆炸；VeilProbe 基线通常不需要这么长
+  # 建议 64（速度提升显著，结果通常变化不大）
+  max_new_tokens: 64
+  temperature: 0.2
+  top_p: 0.9
+  prompt_template: '{text}'
+  # batch prompts 提速；13B 双卡下 4 通常更稳
+  batch_size: 4
+
+perturbation:
+  gamma: 10.0
+  max_changes: null
+  synonym_top_k: 8
+  min_token_len: 3
+  proxy_device: cuda:1
+  importance_method: ot
+  ot_distance: optimal_transport
+  ot_unknown_token_id: 0
+
+  # 你要求的数量级提速组合（保留）
+  ot_num_beams: 8
+  ot_num_new_tokens: 16
+
+  # 保守的采样参数（对稳定性更友好）
+  ot_topp: 0.9
+  ot_topk: 50
+
+  # IPOT 迭代是 OT 主要耗时之一：50 → 30 基本不影响大方向，但能明显提速
+  ot_ipot_beta: 0.5
+  ot_ipot_max_iter: 30
+  ot_ipot_L: 1
+
+  # A1：beams_batch_size 提到 num_beams（你要求）
+  ot_beams_batch_size: 8
+
+  max_len: 128
+
+  # B3：只对候选 token 跑 mask（核心数量级提速）
+  ot_preselect_k: 32
+
+mapper:
+  arch: bert2bert_scratch
+  tokenizer_name: bert-base-uncased
+
+  # 512 对 bert2bert 很慢且没必要；与 feature 侧 256 对齐，速度显著提升
+  max_src_len: 256
+  max_tgt_len: 256
+
+  # mapper 训练阶段用 fp16 会明显提速 + 降显存（对结果影响很小）
+  fp16: true
+
+  # batch 从 2 提到 4/8（mapper 很轻），建议先 4，稳后可提到 8
+  train_batch_size: 4
+  eval_batch_size: 8
+
+  lr: 5e-5
+  weight_decay: 0.01
+  num_train_epochs: 2
+  eval_on_train: true
+
+  # feature 抽取用的 batch（越大越快；mapper 通常不会 OOM）
+  encode_batch_size: 16
+
+features:
+  representation: full
+  max_suffixes: 3
+  encode_batch_size: 16
+
+  # paper: per-dim Welch t-test, p-value threshold
+  # recommend 0.05 for paper-default style reporting
+  ttest_alpha: 0.05
+
+  min_effect: 0.01
+  min_critical_dims: 0
+
+  # paper does NOT cap number of critical dims
+  # set 0/null to disable cap (depends on your YAML loader; 0 is safest)
+  max_critical_dims: 0
+
+classifier:
+  # paper uses SGD + squared Euclidean ProtoNet; IB-ProtoNet adds KL term
+  lr: 1e-2
+  momentum: 0.9
+  weight_decay: 0.01
+
+  hidden_dim: 512
+
+  prototypical:
+    n_support: 10
+    n_query: 10
+    episodes: 400
+
+  ib:
+    enabled: true
+    beta: 0.01
+    latent_dim: 256
+
+  # report TPR at FPR=0.05 (paper metric)
+  fpr_target: 0.05
+
+ground_truth:
+  total: 50
+

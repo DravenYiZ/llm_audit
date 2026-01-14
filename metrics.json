@@ -1,0 +1,15 @@
+{
+  "auc": 0.8508478988405244,
+  "tpr@fpr0.05": 0.4871099050203528,
+  "n": 1498,
+  "gt_pos": 25,
+  "gt_neg": 25,
+  "episodes": 400,
+  "n_support": 10,
+  "n_query": 10,
+  "ib_enabled": true,
+  "ib_beta": 0.01,
+  "latent_dim": 256,
+  "distance": "sqeuclid",
+  "score": "delta=d(z~,c0)-d(z~,c1)"
+}

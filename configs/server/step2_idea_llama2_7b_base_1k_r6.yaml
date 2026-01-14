@@ -1,0 +1,117 @@
+run:
+  name: step2_idea_llama2_7b_base_1k_r6
+  seed: 42
+  device: cuda
+  cuda_visible_devices: ""
+  max_threads: 16
+  artifact_root: /data/yinsiz/data_contamination/runs
+  cache_dir: /data/yinsiz/data_contamination/.cache/hf
+
+target_llm:
+  provider: hf_causal
+  hf:
+    model_name: meta-llama/Llama-2-7b-hf
+    device_map: auto
+    offload_dir: /data/yinsiz/data_contamination/.cache/hf/offload
+    dtype: float16
+    max_context: 1024
+
+dataset:
+  name: arxiv_time_split
+  storage_dir: /data/yinsiz/data_contamination/datasets/arxiv_llama2_strict_split_1k
+  cutoff_date: "2022-09-01"
+  source: arxiv_api
+  arxiv_api:
+    categories: ["cs.LG", "cs.CL"]
+    fields: ["title", "abstract"]
+    n_member: 1000
+    n_nonmember: 1000
+    member_start: "2020-01-01"
+    member_end: "2022-07-01"
+    nonmember_start: "2023-10-01"
+    nonmember_end: "2025-12-01"
+  split:
+    enabled: true
+    mode: continuation_words
+    prompt_words: 140
+    gt_words: 120
+
+step2:
+  stage: all
+  # written under artifact_root/run.name/generated/
+  pairs_path: auto
+  rewrite:
+    method: wordnet
+    gamma: 0.18
+    max_changes: 8
+    min_word_len: 4
+    min_char_diff_ratio: 0.02
+    paraphrase_model: t5-small
+    paraphrase_prefix: "paraphrase: "
+    paraphrase_max_new_tokens: 96
+    paraphrase_temperature: 0.9
+    paraphrase_top_p: 0.95
+    paraphrase_device: cuda
+    paraphrase_dtype: float16
+  gen:
+    limit_n: null
+    n_rewrites: 6  # requested
+    max_rewrite_attempts: 30
+    prompt_sim_threshold: 0.88
+    generation:
+      max_new_tokens: 64
+      temperature: 0.0
+      top_p: 1.0
+      n: 1
+    clean:
+      strip_urls: true
+      strip_latex: true
+      collapse_whitespace: true
+      max_chars: 1000
+    semantic_embedder:
+      model_name: sentence-transformers/all-MiniLM-L6-v2
+      device: cuda
+      max_length: 256
+      normalize: true
+      batch_size: 128
+
+idea_detection:
+  embedder:
+    model_name: sentence-transformers/all-MiniLM-L6-v2
+    device: cuda
+    max_length: 256
+    normalize: true
+    batch_size: 256
+  clean:
+    strip_urls: true
+    strip_latex: true
+    collapse_whitespace: true
+    max_chars: 1000
+  features:
+    eps: 1e-6
+    use_prompt_norm: true
+    ratio_agg: median
+    trimmed_frac: 0.2
+    use_lexical: true
+    ngram_n: 4
+    use_self_consistency: true
+    use_gt: true
+    gt_use_lexical: true
+  classifier:
+    kind: hgb
+    test_size: 0.25
+    cv_folds: 5
+    fpr_target: 0.05
+    logreg_C: 5.0
+    hgb_max_iter: 600
+    hgb_max_depth: 3
+    hgb_learning_rate: 0.05
+  vector_features:
+    enabled: true
+    proj_dim: 96
+    use_prompt_vec: true
+    use_sout_vec: true
+    use_gt_vec: true
+    use_delta_vec: true
+    method: gaussian
+    seed: 42

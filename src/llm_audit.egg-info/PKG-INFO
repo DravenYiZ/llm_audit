@@ -1,0 +1,7 @@
+Metadata-Version: 2.4
+Name: llm-audit
+Version: 0.1.0
+Summary: Black-box LLM data audit baselines (VeilProbe Step1 scaffold)
+Requires-Python: >=3.10
+License-File: LICENSE
+Dynamic: license-file
